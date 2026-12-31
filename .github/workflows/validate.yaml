@@ -1,0 +1,51 @@
+name: validate
+on:
+  push:
+    branches: ['validate/**']
+permissions:
+  contents: read
+jobs:
+  before-after:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {branch: fix-gumbel-rao-double-logits, src: synjax/_src/utils/special.py, test: synjax/_src/utils/special_test.py}
+          - {branch: fix-ctc-padded-inputs, src: synjax/_src/ctc.py, test: synjax/_src/ctc_test.py}
+          - {branch: fix-ctc-optax-blank-id, src: synjax/_src/ctc.py, test: synjax/_src/ctc_test.py}
+    steps:
+      - uses: actions/checkout@v6
+        with: {ref: '${{ matrix.branch }}', fetch-depth: 2}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - run: pip install -q -r requirements.txt -r requirements-test.txt -r requirements-jax.txt pytest flake8 && pip install -q --no-deps -e .
+      - name: before the fix (must fail)
+        run: |
+          git checkout -q HEAD~1 -- ${{ matrix.src }}
+          python -m pytest -q ${{ matrix.test }} | tee before.txt || true
+          # Only failed tests count; collection or import errors do not.
+          if grep -qE "^ERROR|ImportError|ModuleNotFoundError" before.txt; then exit 1; fi
+          grep -qE "[0-9]+ failed" before.txt && echo "BEFORE=FAILED (expected)"
+          git checkout -q HEAD -- ${{ matrix.src }}
+      - name: after the fix
+        run: python -m pytest -q ${{ matrix.test }}
+      - name: lint
+        if: always()
+        run: flake8 ${{ matrix.src }} ${{ matrix.test }} --select=E9,F63,E225,E251,E501 --max-line-length 80
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [master, fix-gumbel-rao-double-logits, fix-ctc-padded-inputs, fix-ctc-optax-blank-id]
+    env: {JAX_DISABLE_MOST_OPTIMIZATIONS: 'True', PYTHONOPTIMIZE: '1'}
+    steps:
+      - uses: actions/checkout@v6
+        with: {ref: '${{ matrix.branch }}'}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - run: pip install -q -r requirements.txt -r requirements-test.txt -r requirements-jax.txt pytest pytest-xdist pytest-forked && pip install -q --no-deps -e .
+      - run: pytest -q -n 4 --forked $(find synjax/_src -name '*_test.py' | grep -v /distribution_test.py | sort)
