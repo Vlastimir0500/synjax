@@ -1,0 +1,22 @@
+name: validate-ctc
+on:
+  push:
+    branches: ['validate/ctc']
+permissions:
+  contents: read
+jobs:
+  ctc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [master, fix-ctc-padded-inputs, fix-ctc-optax-blank-id]
+    env: {JAXTYPING_DISABLE: '1'}
+    steps:
+      - uses: actions/checkout@v6
+        with: {ref: '${{ matrix.branch }}'}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11'}
+      - run: pip install -q -r requirements.txt -r requirements-test.txt -r requirements-jax.txt pytest && pip install -q --no-deps -e .
+      - run: python -m pytest -q synjax/_src/ctc_test.py synjax/_src/alignment_monotone_general_test.py
